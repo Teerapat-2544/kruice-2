@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>เกมตีตัวตุ่น แม่ ก กา (AR + AI)</title>
+    
+    <!-- Google Fonts: Kanit -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe Hands -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            --sky-top: #4facfe;
+            --sky-bottom: #00f2fe;
+            --grass-light: #7cb342;
+            --grass-dark: #558b2f;
+            --wood-bg: #8d6e63;
+            --wood-border: #5d4037;
+            --correct-color: #4caf50;
+            --wrong-color: #f44336;
+            --text-light: #fff;
+            --text-dark: #333;
+            --ai-color: #9c27b0;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            font-family: 'Kanit', sans-serif;
+        }
+
+        body {
+            overflow: hidden;
+            background: linear-gradient(to bottom, var(--sky-top), var(--sky-bottom) 50%, var(--grass-light) 50%, var(--grass-dark));
+            height: 100vh;
+            width: 100vw;
+            color: var(--text-dark);
+        }
+
+        /* Camera & Canvas layer */
+        #camera-video {
+            display: none;
+        }
+        
+        #ar-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
+            z-index: 1;
+            transform: scaleX(-1);
+            opacity: 0.6;
+            pointer-events: none;
+        }
+
+        /* UI Layer */
+        #ui-layer {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            pointer-events: none;
+        }
+
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(5px);
+            transition: opacity 0.5s ease;
+            pointer-events: auto;
+        }
+
+        .hidden {
+            opacity: 0;
+            pointer-events: none;
+            visibility: hidden;
+        }
+
+        /* Wood Board Style */
+        .wood-board {
+            background-color: var(--wood-bg);
+            border: 6px solid var(--wood-border);
+            border-radius: 20px;
+            padding: 2vw;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3), inset 0 0 10px rgba(255,255,255,0.2);
+            color: white;
+            text-align: center;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            position: relative;
+            max-height: 90vh;
+            overflow-y: auto;
+            scrollbar-width: thin;
+        }
+
+        /* Start Screen */
+        #start-screen .title {
+            font-size: clamp(3rem, 6vw, 6rem);
+            font-weight: 800;
+            color: #fff;
+            text-shadow: 3px 3px 0 #ff9800, -3px -3px 0 #ff9800, 3px -3px 0 #ff9800, -3px 3px 0 #ff9800, 0 8px 10px rgba(0,0,0,0.5);
+            margin-bottom: 20px;
+            animation: bounce 2s infinite ease-in-out;
+        }
+
+        .instructions {
+            background: rgba(255, 255, 255, 0.9);
+            color: var(--text-dark);
+            padding: 20px 40px;
+            border-radius: 20px;
+            border: 4px dashed #ff9800;
+            font-size: clamp(1.2rem, 2.5vw, 2.5rem);
+            margin-bottom: 15px;
+            text-align: left;
+            text-shadow: none;
+            font-weight: 600;
+            max-width: 80%;
+        }
+        
+        .instructions p { margin: 10px 0; display: flex; align-items: center; }
+        .instructions span.circle {
+            background: #ff9800; color: white; width: 40px; height: 40px; 
+            border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+            margin-right: 15px; flex-shrink: 0;
+        }
+
+        .btn-start, .btn-ai {
+            background: #ff5722;
+            color: white;
+            font-size: clamp(2rem, 4vw, 4rem);
+            font-weight: 800;
+            padding: 15px 50px;
+            border: 8px solid white;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 10px 0 #e64a19, 0 15px 20px rgba(0,0,0,0.4);
+            transition: transform 0.1s;
+            pointer-events: auto;
+            text-shadow: 2px 2px 0px rgba(0,0,0,0.3);
+            margin: 10px;
+        }
+        .btn-start:active, .btn-ai:active { transform: translateY(10px); box-shadow: 0 0 0 #e64a19, 0 5px 10px rgba(0,0,0,0.4); }
+        .btn-start:disabled, .btn-ai:disabled { background: #9e9e9e !important; box-shadow: 0 10px 0 #757575 !important; cursor: not-allowed; }
+
+        .btn-ai {
+            background: var(--ai-color);
+            box-shadow: 0 10px 0 #7b1fa2, 0 15px 20px rgba(0,0,0,0.4);
+            font-size: clamp(1.2rem, 2.5vw, 2.5rem);
+            border-width: 5px;
+            padding: 10px 30px;
+        }
+        .btn-ai:active { box-shadow: 0 0 0 #7b1fa2, 0 5px 10px rgba(0,0,0,0.4); }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0) rotate(-2deg); }
+            50% { transform: translateY(-15px) rotate(2deg); }
+        }
+
+        /* Game Screen */
+        .hud {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            padding: 20px 40px;
+            pointer-events: none;
+        }
+
+        .hud-box {
+            font-size: clamp(1.5rem, 3vw, 3rem);
+            font-weight: 800;
+            min-width: 200px;
+        }
+
+        .time-red { color: #ff5252; animation: blink 0.5s infinite; }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+        /* Game Board */
+        #game-board {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 2vw;
+            width: 90vw;
+            max-width: 1000px;
+            height: 60vh;
+            margin: auto;
+            pointer-events: none;
+        }
+
+        .hole-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            overflow: hidden;
+            background: radial-gradient(ellipse at bottom, rgba(0,0,0,0.6) 0%, transparent 60%);
+        }
+
+        .grass-front {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 30%;
+            background: var(--grass-dark);
+            border-top-left-radius: 50% 20px;
+            border-top-right-radius: 50% 20px;
+            z-index: 3;
+            box-shadow: inset 0 5px 10px rgba(0,0,0,0.2);
+        }
+
+        .mole {
+            position: absolute;
+            bottom: -100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: bottom 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 2;
+            width: 80%;
+            max-width: 180px;
+        }
+
+        .mole.up { bottom: 10%; }
+
+        .mole-sign {
+            background: white;
+            color: var(--text-dark);
+            border: 4px solid var(--wood-border);
+            border-radius: 10px;
+            padding: 5px 15px;
+            font-size: clamp(1.2rem, 2.5vw, 2.5rem);
+            font-weight: 800;
+            margin-bottom: -10px;
+            z-index: 3;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+            transition: background-color 0.2s, color 0.2s;
+            white-space: nowrap;
+        }
+
+        .mole-sprite {
+            font-size: clamp(4rem, 8vw, 8rem);
+            line-height: 1;
+            filter: drop-shadow(0px 5px 5px rgba(0,0,0,0.3));
+        }
+
+        .hit-correct .mole-sign { background: var(--correct-color); color: white; }
+        .hit-wrong .mole-sign { background: var(--wrong-color); color: white; }
+        .hit-correct .mole-sprite, .hit-wrong .mole-sprite {
+            transform: scaleY(0.5) translateY(50%);
+            filter: brightness(0.7);
+        }
+
+        /* Floating Text */
+        .float-text {
+            position: absolute;
+            font-size: clamp(2rem, 4vw, 4rem);
+            font-weight: 800;
+            z-index: 100;
+            pointer-events: none;
+            animation: floatUp 1s ease-out forwards;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5), -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff, 2px 2px 0 #fff;
+        }
+        .float-correct { color: var(--correct-color); }
+        .float-wrong { color: var(--wrong-color); }
+
+        @keyframes floatUp {
+            0% { transform: translateY(0) scale(1); opacity: 1; }
+            100% { transform: translateY(-100px) scale(1.5); opacity: 0; }
+        }
+
+        /* Warning Banner */
+        #warning-banner {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 82, 82, 0.9);
+            color: white;
+            padding: 20px 40px;
+            border-radius: 20px;
+            font-size: clamp(2rem, 4vw, 4rem);
+            font-weight: 800;
+            text-align: center;
+            border: 4px solid white;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+            z-index: 50;
+            opacity: 0;
+            transition: opacity 0.3s;
+            pointer-events: none;
+        }
+        #warning-banner.show { opacity: 1; animation: pulse 1s infinite; }
+
+        @keyframes pulse { 0% { transform: translate(-50%, -50%) scale(1); } 50% { transform: translate(-50%, -50%) scale(1.05); } 100% { transform: translate(-50%, -50%) scale(1); } }
+
+        /* End Screen */
+        .stats {
+            font-size: clamp(1.2rem, 2.5vw, 2.5rem);
+            margin: 15px 0;
+            background: rgba(255,255,255,0.2);
+            padding: 20px;
+            border-radius: 15px;
+            text-align: left;
+        }
+        .stats p { margin: 10px 0; }
+        
+        #ai-story-text {
+            display: none;
+            background: rgba(0,0,0,0.4);
+            padding: 15px;
+            border-radius: 10px;
+            margin-top: 15px;
+            font-size: clamp(1.2rem, 2vw, 2rem);
+            line-height: 1.4;
+            color: #ffe082;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+            border: 2px dashed #9c27b0;
+        }
+
+        /* Debug Info */
+        #debug { position: fixed; bottom: 5px; left: 5px; font-size: 10px; color: white; opacity: 0.5; z-index: 999; }
+    </style>
+</head>
+<body>
+
+    <!-- Video & AR Canvas -->
+    <video id="camera-video" autoplay playsinline></video>
+    <canvas id="ar-canvas"></canvas>
+
+    <!-- UI Overlay -->
+    <div id="ui-layer">
+        
+        <!-- Start Screen -->
+        <div id="start-screen" class="screen">
+            <h1 class="title">เกมตีตัวตุ่น แม่ ก กา</h1>
+            
+            <div class="instructions wood-board">
+                <p><span class="circle">1</span> ยกมือขึ้นให้กล้องเห็น จะมีรูปค้อน 🔨 ปรากฏที่ปลายนิ้วชี้</p>
+                <p><span class="circle">2</span> ขยับมือไปตีตัวตุ่นที่ถือป้าย <b>"แม่ ก กา" (ไม่มีตัวสะกด)</b> ได้ <span style="color:var(--correct-color); font-weight:800; margin-left:10px;">+10 คะแนน</span></p>
+                <p><span class="circle">3</span> ระวัง! ถ้าตีคำที่มีตัวสะกด โดนหัก <span style="color:var(--wrong-color); font-weight:800; margin-left:10px;">-5 คะแนน</span></p>
+            </div>
+
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 10px;">
+                <button id="btn-start" class="btn-start" disabled>กำลังโหลดกล้อง...</button>
+                <button id="btn-ai-words" class="btn-ai">✨ AI สุ่มคำศัพท์หมวดใหม่</button>
+            </div>
+        </div>
+
+        <!-- Game Screen -->
+        <div id="game-screen" class="screen hidden" style="background: transparent;">
+            <div class="hud">
+                <div class="wood-board hud-box" id="timer-display">⏳ เวลา: 60</div>
+                <div class="wood-board hud-box" id="score-display">🏆 คะแนน: 0</div>
+            </div>
+
+            <div id="game-board">
+                <!-- 9 Holes generated by JS -->
+            </div>
+
+            <div id="warning-banner">⚠️ ยกมือขึ้นให้กล้องเห็น ⚠️</div>
+        </div>
+
+        <!-- End Screen -->
+        <div id="end-screen" class="screen hidden">
+            <div class="wood-board" style="padding: 4vw; width: 90%; max-width: 800px;">
+                <h1 class="title" style="font-size: clamp(3rem, 6vw, 6rem); animation: none; color: #ffd700; margin-bottom: 0;">หมดเวลา!</h1>
+                <h2 style="font-size: clamp(2.5rem, 4vw, 4rem); margin: 10px 0;">คะแนนรวม: <span id="final-score" style="color: #4caf50;">0</span></h2>
+                
+                <div class="stats">
+                    <p>✅ ตีถูก (แม่ ก กา): <span id="stat-correct">0</span> ครั้ง</p>
+                    <p>❌ ตีผิด (มีตัวสะกด): <span id="stat-wrong">0</span> ครั้ง</p>
+                </div>
+
+                <div class="stats" style="text-align: center; background: rgba(156, 39, 176, 0.2); border: 2px solid #9c27b0;">
+                    <button id="btn-ai-story" class="btn-ai" style="margin: 0;">✨ แต่งนิทานจากคำที่ตีถูก!</button>
+                    <p id="ai-story-text"></p>
+                </div>
+
+                <button id="btn-restart" class="btn-start" style="margin-top: 10px; font-size: clamp(1.5rem, 3vw, 3rem); padding: 10px 30px;">เล่นอีกครั้ง!</button>
+            </div>
+        </div>
+
+    </div>
+
+    <div id="debug">Initializing...</div>
+
+    <script>
+        // --- Gemini API Setup ---
+        const apiKey = ""; // Set by execution environment
+        
+        async function callGeminiAPI(prompt, expectJson = false) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }]
+            };
+            
+            if (expectJson) {
+                payload.generationConfig = { 
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            maeKoKa: { type: "ARRAY", items: { type: "STRING" } },
+                            other: { type: "ARRAY", items: { type: "STRING" } }
+                        },
+                        required: ["maeKoKa", "other"]
+                    }
+                };
+            }
+
+            const delays = [1000, 2000, 4000, 8000, 16000];
+            let lastError;
+
+            // Exponential backoff mechanism
+            for (let i = 0; i < 5; i++) {
+                try {
+                    const response = await fetch(url, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                    const result = await response.json();
+                    return result.candidates[0].content.parts[0].text;
+                } catch (e) {
+                    lastError = e;
+                    if (i < 4) await new Promise(r => setTimeout(r, delays[i]));
+                }
+            }
+            throw lastError;
+        }
+
+        // --- Data ---
+        let wordsMaeKoKa = ["ปลา", "หมา", "ตา", "ขา", "ปู", "งู", "หู", "มือ", "เสือ", "เรือ", "ไก่", "นา", "ดี", "สี", "ผี", "ชา"];
+        let wordsOther = ["เดือน", "นก", "ปาก", "กิน", "ลม", "ฝน", "คน", "บ้าน", "นอน", "จาน", "แมว", "ช้าง", "ลิง", "เป็ด"];
+        const molesSprites = ["🐹", "🐭", "🐰", "🐻"];
+
+        // --- Game State ---
+        let score = 0;
+        let timeLeft = 60;
+        let isPlaying = false;
+        let gameTimer;
+        let spawnTimer;
+        let holes = [];
+        let statCorrect = 0;
+        let statWrong = 0;
+        let cameraReady = false;
+        let spawnIntervalBase = 1200;
+        
+        // Track successfully whacked words for AI Story
+        let hitWords = []; 
+
+        // --- DOM Elements ---
+        const startScreen = document.getElementById('start-screen');
+        const gameScreen = document.getElementById('game-screen');
+        const endScreen = document.getElementById('end-screen');
+        const btnStart = document.getElementById('btn-start');
+        const btnRestart = document.getElementById('btn-restart');
+        const scoreDisplay = document.getElementById('score-display');
+        const timerDisplay = document.getElementById('timer-display');
+        const board = document.getElementById('game-board');
+        const warningBanner = document.getElementById('warning-banner');
+        const uiLayer = document.getElementById('ui-layer');
+
+        // --- AI Buttons Logic ---
+        const btnAiWords = document.getElementById('btn-ai-words');
+        btnAiWords.addEventListener('click', async () => {
+            btnAiWords.disabled = true;
+            const originalText = btnAiWords.textContent;
+            btnAiWords.textContent = "⏳ AI กำลังสุ่มคำศัพท์...";
+            
+            try {
+                const themes = ["สัตว์ป่า", "อาหารไทย", "ของใช้ในบ้าน", "สถานที่ท่องเที่ยว", "ผลไม้และผัก"];
+                const theme = themes[Math.floor(Math.random() * themes.length)];
+                
+                const prompt = `สร้างคำศัพท์ภาษาไทยหมวด "${theme}" 2 กลุ่ม กลุ่มละ 10 คำ: 
+                กลุ่มที่ 1 'แม่ ก กา' (ต้องไม่มีตัวสะกดเด็ดขาด เช่น ปู ปลา ไก่), 
+                กลุ่มที่ 2 'มีตัวสะกด' (ต้องมีตัวสะกดแม่ใดก็ได้ เช่น นก เป็ด แมว)`;
+                
+                const response = await callGeminiAPI(prompt, true);
+                const data = JSON.parse(response);
+                
+                if (data.maeKoKa && data.other) {
+                    wordsMaeKoKa = data.maeKoKa;
+                    wordsOther = data.other;
+                    btnAiWords.textContent = `✨ ใช้คำศัพท์หมวด "${theme}" แล้ว!`;
+                }
+            } catch (err) {
+                console.error(err);
+                btnAiWords.textContent = "❌ ดึงข้อมูลล้มเหลว ลองใหม่";
+            }
+            
+            setTimeout(() => { 
+                btnAiWords.disabled = false; 
+                if (btnAiWords.textContent.includes("ล้มเหลว")) {
+                    btnAiWords.textContent = originalText;
+                }
+            }, 3000);
+        });
+
+        const btnAiStory = document.getElementById('btn-ai-story');
+        const aiStoryText = document.getElementById('ai-story-text');
+        
+        btnAiStory.addEventListener('click', async () => {
+            if (hitWords.length === 0) {
+                aiStoryText.textContent = "คุณยังตีไม่โดนคำไหนเลย! ลองเล่นใหม่ให้ได้คะแนนก่อนนะ";
+                aiStoryText.style.display = 'block';
+                return;
+            }
+            
+            btnAiStory.disabled = true;
+            btnAiStory.textContent = "⏳ ขุมพลัง Gemini กำลังแต่งนิทาน...";
+            
+            try {
+                // Pick up to 5 random words from the hit history to make the prompt focused
+                const shuffled = [...new Set(hitWords)].sort(() => 0.5 - Math.random());
+                const selectedWords = shuffled.slice(0, 5);
+                
+                const prompt = `แต่งนิทานสั้นๆ สุดฮา (ไม่เกิน 3 ประโยค) สำหรับเด็กประถม โดยคุณต้องแต่งเรื่องให้เชื่อมโยงและใช้คำศัพท์ภาษาไทยเหล่านี้ในเรื่องให้ครบทุกคำ: ${selectedWords.join(', ')}`;
+                
+                const text = await callGeminiAPI(prompt, false);
+                aiStoryText.innerHTML = text.replace(/\n/g, '<br>');
+                aiStoryText.style.display = 'block';
+                btnAiStory.style.display = 'none'; // Hide button on success
+            } catch (err) {
+                console.error(err);
+                btnAiStory.textContent = "❌ แต่งเรื่องไม่สำเร็จ คลิกเพื่อลองใหม่";
+                btnAiStory.disabled = false;
+            }
+        });
+
+        // --- Web Audio API (Synthesizer) ---
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioContext();
+
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            const now = audioCtx.currentTime;
+            
+            if (type === 'correct') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(600, now);
+                osc.frequency.exponentialRampToValueAtTime(1200, now + 0.1);
+                gainNode.gain.setValueAtTime(0, now);
+                gainNode.gain.linearRampToValueAtTime(0.5, now + 0.05);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            } else if (type === 'wrong') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.linearRampToValueAtTime(80, now + 0.2);
+                gainNode.gain.setValueAtTime(0, now);
+                gainNode.gain.linearRampToValueAtTime(0.4, now + 0.05);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            } else if (type === 'pop') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(200, now);
+                osc.frequency.linearRampToValueAtTime(400, now + 0.1);
+                gainNode.gain.setValueAtTime(0, now);
+                gainNode.gain.linearRampToValueAtTime(0.1, now + 0.02);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            }
+        }
+
+        // --- Setup Game Board ---
+        function initBoard() {
+            board.innerHTML = '';
+            holes = [];
+            for (let i = 0; i < 9; i++) {
+                const container = document.createElement('div');
+                container.className = 'hole-container';
+                
+                const mole = document.createElement('div');
+                mole.className = 'mole';
+                mole.id = `mole-${i}`;
+                
+                const sign = document.createElement('div');
+                sign.className = 'mole-sign';
+                sign.textContent = 'คำ';
+                
+                const sprite = document.createElement('div');
+                sprite.className = 'mole-sprite';
+                sprite.textContent = '🐹';
+
+                mole.appendChild(sign);
+                mole.appendChild(sprite);
+                
+                const grass = document.createElement('div');
+                grass.className = 'grass-front';
+                
+                container.appendChild(mole);
+                container.appendChild(grass);
+                board.appendChild(container);
+
+                holes.push({
+                    element: mole,
+                    signElement: sign,
+                    spriteElement: sprite,
+                    isUp: false,
+                    isHit: false,
+                    isTarget: false,
+                    hideTimeout: null
+                });
+            }
+        }
+
+        // --- Game Logic ---
+        function spawnMole() {
+            if (!isPlaying) return;
+
+            const availableHoles = holes.filter(h => !h.isUp);
+            if (availableHoles.length === 0) return;
+
+            const hole = availableHoles[Math.floor(Math.random() * availableHoles.length)];
+            
+            const isTarget = Math.random() < 0.55;
+            hole.isTarget = isTarget;
+            
+            const wordList = isTarget ? wordsMaeKoKa : wordsOther;
+            hole.signElement.textContent = wordList[Math.floor(Math.random() * wordList.length)];
+            hole.spriteElement.textContent = molesSprites[Math.floor(Math.random() * molesSprites.length)];
+
+            hole.isHit = false;
+            hole.element.className = 'mole up';
+            hole.isUp = true;
+            playSound('pop');
+
+            const speedMultiplier = 1 - ((60 - timeLeft) / 60) * 0.4;
+            const duration = (Math.random() * 800 + 1000) * speedMultiplier;
+
+            hole.hideTimeout = setTimeout(() => hideMole(hole), duration);
+
+            const nextSpawnDelay = (Math.random() * 500 + spawnIntervalBase) * speedMultiplier;
+            spawnTimer = setTimeout(spawnMole, nextSpawnDelay);
+        }
+
+        function hideMole(hole) {
+            if (!hole.isUp) return;
+            hole.element.className = 'mole';
+            hole.isUp = false;
+            clearTimeout(hole.hideTimeout);
+        }
+
+        function handleHit(holeIndex, clientX, clientY) {
+            const hole = holes[holeIndex];
+            if (!hole.isUp || hole.isHit) return;
+
+            hole.isHit = true;
+            clearTimeout(hole.hideTimeout);
+
+            const word = hole.signElement.textContent;
+
+            if (hole.isTarget) {
+                score += 10;
+                statCorrect++;
+                hole.element.classList.add('hit-correct');
+                playSound('correct');
+                showFloatingText('+10', clientX, clientY, true);
+                
+                // Keep track of successful hits for AI feature
+                if (!hitWords.includes(word)) hitWords.push(word);
+            } else {
+                score = Math.max(0, score - 5);
+                statWrong++;
+                hole.element.classList.add('hit-wrong');
+                playSound('wrong');
+                showFloatingText('-5', clientX, clientY, false);
+            }
+
+            updateHUD();
+            setTimeout(() => hideMole(hole), 300);
+        }
+
+        function showFloatingText(text, x, y, isCorrect) {
+            const el = document.createElement('div');
+            el.className = `float-text ${isCorrect ? 'float-correct' : 'float-wrong'}`;
+            el.textContent = text;
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            uiLayer.appendChild(el);
+            setTimeout(() => el.remove(), 1000);
+        }
+
+        function updateHUD() {
+            scoreDisplay.textContent = `🏆 คะแนน: ${score}`;
+            timerDisplay.textContent = `⏳ เวลา: ${timeLeft}`;
+            if (timeLeft <= 10) timerDisplay.classList.add('time-red');
+            else timerDisplay.classList.remove('time-red');
+        }
+
+        function startGame() {
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+            startScreen.classList.add('hidden');
+            endScreen.classList.add('hidden');
+            gameScreen.classList.remove('hidden');
+            
+            // Reset state
+            score = 0;
+            timeLeft = 60;
+            statCorrect = 0;
+            statWrong = 0;
+            isPlaying = true;
+            hitWords = []; // Reset words history
+            
+            // Reset AI Story UI
+            btnAiStory.style.display = 'inline-block';
+            btnAiStory.disabled = false;
+            btnAiStory.textContent = "✨ แต่งนิทานจากคำที่ตีถูก!";
+            aiStoryText.style.display = 'none';
+            aiStoryText.textContent = '';
+            
+            updateHUD();
+            initBoard();
+            
+            gameTimer = setInterval(() => {
+                timeLeft--;
+                updateHUD();
+                if (timeLeft <= 0) endGame();
+            }, 1000);
+
+            spawnMole();
+            setTimeout(spawnMole, 500);
+        }
+
+        function endGame() {
+            isPlaying = false;
+            clearInterval(gameTimer);
+            clearTimeout(spawnTimer);
+            
+            holes.forEach(hole => {
+                clearTimeout(hole.hideTimeout);
+                hideMole(hole);
+            });
+
+            gameScreen.classList.add('hidden');
+            endScreen.classList.remove('hidden');
+            
+            document.getElementById('final-score').textContent = score;
+            document.getElementById('stat-correct').textContent = statCorrect;
+            document.getElementById('stat-wrong').textContent = statWrong;
+        }
+
+        btnStart.addEventListener('click', startGame);
+        btnRestart.addEventListener('click', startGame);
+
+        // --- MediaPipe AR Setup ---
+        const videoElement = document.getElementById('camera-video');
+        const canvasElement = document.getElementById('ar-canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const debugTxt = document.getElementById('debug');
+
+        function onResults(results) {
+            if (!cameraReady) {
+                cameraReady = true;
+                btnStart.disabled = false;
+                btnStart.textContent = "เริ่มเกมเลย!";
+                debugTxt.textContent = "Camera Ready";
+            }
+
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+            
+            let detected = false;
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                detected = true;
+                
+                for (const landmarks of results.multiHandLandmarks) {
+                    const indexTip = landmarks[8];
+                    
+                    const screenX = (1 - indexTip.x) * window.innerWidth;
+                    const screenY = indexTip.y * window.innerHeight;
+
+                    canvasCtx.save();
+                    canvasCtx.translate(indexTip.x * window.innerWidth, indexTip.y * window.innerHeight); 
+                    canvasCtx.scale(-1, 1);
+                    canvasCtx.font = "clamp(40px, 8vw, 80px) serif";
+                    canvasCtx.textAlign = "center";
+                    canvasCtx.textBaseline = "middle";
+                    canvasCtx.fillText("🔨", 0, -20);
+                    canvasCtx.restore();
+
+                    if (isPlaying) {
+                        for (let i = 0; i < holes.length; i++) {
+                            const hole = holes[i];
+                            if (hole.isUp && !hole.isHit) {
+                                const rect = hole.element.getBoundingClientRect();
+                                if (screenX >= rect.left && screenX <= rect.right &&
+                                    screenY >= rect.top && screenY <= rect.bottom) {
+                                    handleHit(i, screenX, screenY);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isPlaying) {
+                if (!detected) warningBanner.classList.add('show');
+                else warningBanner.classList.remove('show');
+            }
+
+            canvasCtx.restore();
+        }
+
+        const hands = new Hands({locateFile: (file) => {
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+        }});
+        
+        hands.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 0,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+        hands.onResults(onResults);
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({image: videoElement});
+            },
+            width: 640,
+            height: 480
+        });
+        
+        camera.start().catch(err => {
+            debugTxt.textContent = "Camera Error: " + err;
+            btnStart.textContent = "ไม่สามารถเปิดกล้องได้";
+        });
+
+    </script>
+</body>
+</html>
